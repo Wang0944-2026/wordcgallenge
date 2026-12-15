@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>上岐字音字形特訓</title>
+  <title>字音字形特訓系統</title>
 
   <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
@@ -198,10 +198,12 @@
     const Copy = (p) => <IconWrapper {...p}><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></IconWrapper>;
     const BarChart2 = (p) => <IconWrapper {...p}><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></IconWrapper>;
     const SlidersHorizontal = (p) => <IconWrapper {...p}><line x1="21" y1="4" x2="14" y2="4"/><line x1="10" y1="4" x2="3" y2="4"/><line x1="21" y1="12" x2="12" y2="12"/><line x1="8" y1="12" x2="3" y2="12"/><line x1="21" y1="20" x2="16" y2="20"/><line x1="12" y1="20" x2="3" y2="20"/><line x1="14" y1="2" x2="14" y2="6"/><line x1="8" y1="10" x2="8" y2="14"/><line x1="16" y1="18" x2="16" y2="22"/></IconWrapper>;
+    const UserPlus = (p) => <IconWrapper {...p}><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/></IconWrapper>;
+    const Mail = (p) => <IconWrapper {...p}><rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></IconWrapper>;
 
     const VersionBadge = () => (
       <div className="no-print fixed bottom-[76px] md:bottom-3 right-3 md:right-5 text-[10px] md:text-xs font-black text-slate-500 bg-white/80 backdrop-blur-md px-3 py-1 rounded-full border border-slate-200 shadow-sm pointer-events-none z-30 tracking-wider">
-        大榮老師製作 © 2026 | Version 5.0.0 (v5.0.0)
+        大榮老師製作 © 2026 | Version 5.1.0 (v5.1.0)
       </div>
     );
 
@@ -412,6 +414,8 @@
         note: ''
       });
       const [userSearch, setUserSearch] = useState('');
+      const [userStatusFilter, setUserStatusFilter] = useState('all'); // all | 已核准 | 待審核 | 已拒絕
+      const [pendingRoleMap, setPendingRoleMap] = useState({});
       const [userModal, setUserModal] = useState({
         isOpen: false,
         mode: 'add',
@@ -419,7 +423,36 @@
         email: '',
         name: '',
         role: '學生',
+        status: '已核准',
+        applyNote: '',
         expireAt: ''
+      });
+      const [rejectModal, setRejectModal] = useState({
+        isOpen: false,
+        user: null,
+        reason: ''
+      });
+      const [registerModal, setRegisterModal] = useState({
+        isOpen: false,
+        step: 'google', // google | form | done
+        idToken: '',
+        email: '',
+        name: '',
+        applyNote: '',
+        isReapply: false,
+        statusNotice: '',
+        doneMsg: ''
+      });
+      const [isRegisterBusy, setIsRegisterBusy] = useState(false);
+      const [loginRegisterPrompt, setLoginRegisterPrompt] = useState({
+        isOpen: false,
+        mode: 'unregistered',
+        email: '',
+        name: '',
+        applyNote: '',
+        rawApplyNote: '',
+        idToken: '',
+        msg: ''
       });
       const [tempPwdModal, setTempPwdModal] = useState({
         isOpen: false,
@@ -434,7 +467,7 @@
         studentEmail: 'all',
         typeFilter: 'all',
         limit: 50,
-        title: '上岐國小字音字形紙本特訓卷'
+        title: '字音字形紙本特訓卷'
       });
       const [showPrintModal, setShowPrintModal] = useState(false);
       const [analyticsScopeFilter, setAnalyticsScopeFilter] = useState('all');
@@ -445,6 +478,9 @@
       const questionBankRef = useRef(questionBank);
       const gameStateRef = useRef(gameState);
       const fetchQuestionsRef = useRef(null);
+      const registerModalOpenRef = useRef(false);
+      const gsiHandlerRef = useRef(null);
+      const gsiInitializedRef = useRef(false);
 
       useEffect(() => { questionBankRef.current = questionBank; }, [questionBank]);
       useEffect(() => { gameStateRef.current = gameState; }, [gameState]);
@@ -506,6 +542,13 @@
         return adminData.reports.filter(r => r.status === '待處理').length;
       }, [adminData]);
 
+      const pendingUsersCount = useMemo(() => {
+        if (!Array.isArray(adminData?.users)) return 0;
+        return adminData.users.filter(u => (u.status || '已核准') === '待審核').length;
+      }, [adminData]);
+
+      const totalAdminBadgeCount = pendingReportsCount + pendingUsersCount;
+
       // 暖機請求
       useEffect(() => {
         const cleanApiUrl = (apiUrl || '').trim();
@@ -555,15 +598,113 @@
         setAdminData({});
         setPendingQueue([]);
         setMasteredMap({});
+        setRegisterModal({ isOpen: false, step: 'google', idToken: '', email: '', name: '', applyNote: '', isReapply: false, statusNotice: '', doneMsg: '' });
+        setLoginRegisterPrompt({ isOpen: false, mode: 'unregistered', email: '', name: '', applyNote: '', rawApplyNote: '', idToken: '', msg: '' });
         setGameState('login');
         if (!silent) {
           setDbStatus({ type: 'info', msg: '已安全登出' });
         }
       }, [sessionToken, apiUrl]);
 
-      // Google 登入按鈕初始化（附非同步載入重試）
+      registerModalOpenRef.current = registerModal.isOpen;
+
+      gsiHandlerRef.current = async (response) => {
+        if (!response?.credential) return;
+        const cleanApiUrl = (apiUrl || '').trim();
+        if (!cleanApiUrl) {
+          setAlertMsg('找不到後端 API 網址設定。');
+          return;
+        }
+
+        if (registerModalOpenRef.current) {
+          setIsRegisterBusy(true);
+          try {
+            const res = await fetch(cleanApiUrl, {
+              method: 'POST',
+              headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+              body: JSON.stringify({ action: 'registerWithGoogle', mode: 'check', idToken: response.credential })
+            });
+            const data = await res.json();
+            if (data.status === 'already_approved' || data.status === 'pending') {
+              setRegisterModal(s => ({ ...s, isOpen: false, idToken: '' }));
+              setAlertMsg(data.msg || '請直接前往登入或等待審核結果。');
+            } else if (data.status === 'can_register' || data.status === 'can_reapply') {
+              const cdSec = Number(data.cooldownRemainingSec || 0);
+              let notice = '';
+              if (cdSec > 0) {
+                notice = `目前仍在 10 分鐘冷卻時間內（約剩 ${Math.floor(cdSec / 60)} 分 ${cdSec % 60} 秒）暫時無法送出，請稍候再按送出。`;
+              } else if (data.status === 'can_reapply') {
+                notice = data.rawApplyNote && data.rawApplyNote.indexOf('拒絕原因：') > -1
+                  ? `先前申請未通過（${data.rawApplyNote}），請修正資料後重新送審。`
+                  : '您先前的申請未通過，請確認姓名與學校／班級備註後重新送出。';
+              }
+              setRegisterModal({
+                isOpen: true,
+                step: 'form',
+                idToken: response.credential,
+                email: data.email || '',
+                name: data.name || '',
+                applyNote: data.applyNote || '',
+                isReapply: data.status === 'can_reapply',
+                statusNotice: notice,
+                doneMsg: ''
+              });
+            } else {
+              setAlertMsg(data.msg || 'Google 身分驗證失敗，請重試。');
+            }
+          } catch (err) {
+            setAlertMsg('驗證 Google 帳號時網路連線異常，請稍後再試！');
+          } finally {
+            setIsRegisterBusy(false);
+          }
+          return;
+        }
+
+        setIsGoogleLoggingIn(true);
+        try {
+          const res = await fetch(cleanApiUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify({ action: 'loginWithGoogle', idToken: response.credential })
+          });
+          const data = await res.json();
+          if (data.status === 'success' && data.token && data.user) {
+            clearAllUserStorage();
+            bankVersionRef.current = '';
+            dataHashRef.current = '';
+            safeStorage.set('SESSION_TOKEN', data.token);
+            safeStorage.set('USER_EMAIL', data.user.email);
+            safeStorage.set('USER_NAME', data.user.name);
+            safeStorage.set('USER_ROLE', data.user.role || '學生');
+            setSessionToken(data.token);
+            setUserEmail(data.user.email);
+            setUserName(data.user.name);
+            setUserRole(data.user.role || '學生');
+            setGameState('menu');
+          } else if (data.status === 'unregistered' || data.status === 'rejected') {
+            setLoginRegisterPrompt({
+              isOpen: true,
+              mode: data.status,
+              email: data.email || '',
+              name: data.name || '',
+              applyNote: data.applyNote || '',
+              rawApplyNote: data.rawApplyNote || '',
+              idToken: response.credential,
+              msg: data.msg || '您的帳號尚未加入授權名單。'
+            });
+          } else {
+            setAlertMsg(data.msg || '您的帳號並無使用平台之權限，請與管理人員聯繫。');
+          }
+        } catch (err) {
+          setAlertMsg('登入驗證時網路連線異常，請稍後再試！');
+        } finally {
+          setIsGoogleLoggingIn(false);
+        }
+      };
+
+      // Google 登入按鈕初始化（附非同步載入重試，並於登入 loading 結束後重建按鈕）
       useEffect(() => {
-        if (gameState !== 'login') return;
+        if (gameState !== 'login' || isGoogleLoggingIn) return;
         let cancelled = false;
         let retryCount = 0;
 
@@ -571,46 +712,15 @@
           if (cancelled) return;
           const btnEl = document.getElementById("google-login-btn");
           if (window.google?.accounts?.id && btnEl) {
-            window.google.accounts.id.initialize({
-              client_id: GOOGLE_CLIENT_ID_DEFAULT,
-              callback: async (response) => {
-                if (!response?.credential) return;
-                const cleanApiUrl = (apiUrl || '').trim();
-                if (!cleanApiUrl) {
-                  setAlertMsg('找不到後端 API 網址設定。');
-                  return;
+            if (!gsiInitializedRef.current) {
+              window.google.accounts.id.initialize({
+                client_id: GOOGLE_CLIENT_ID_DEFAULT,
+                callback: (response) => {
+                  if (gsiHandlerRef.current) gsiHandlerRef.current(response);
                 }
-                setIsGoogleLoggingIn(true);
-                try {
-                  const res = await fetch(cleanApiUrl, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-                    body: JSON.stringify({ action: 'loginWithGoogle', idToken: response.credential })
-                  });
-                  const data = await res.json();
-                  if (data.status === 'success' && data.token && data.user) {
-                    clearAllUserStorage();
-                    bankVersionRef.current = '';
-                    dataHashRef.current = '';
-                    safeStorage.set('SESSION_TOKEN', data.token);
-                    safeStorage.set('USER_EMAIL', data.user.email);
-                    safeStorage.set('USER_NAME', data.user.name);
-                    safeStorage.set('USER_ROLE', data.user.role || '學生');
-                    setSessionToken(data.token);
-                    setUserEmail(data.user.email);
-                    setUserName(data.user.name);
-                    setUserRole(data.user.role || '學生');
-                    setGameState('menu');
-                  } else {
-                    setAlertMsg(data.msg || '您的帳號並無使用平台之權限，請與管理人員聯繫。');
-                  }
-                } catch (err) {
-                  setAlertMsg('登入驗證時網路連線異常，請稍後再試！');
-                } finally {
-                  setIsGoogleLoggingIn(false);
-                }
-              }
-            });
+              });
+              gsiInitializedRef.current = true;
+            }
             btnEl.innerHTML = '';
             window.google.accounts.id.renderButton(btnEl, {
               theme: "outline",
@@ -627,7 +737,135 @@
 
         initGsi();
         return () => { cancelled = true; };
-      }, [gameState, apiUrl]);
+      }, [gameState, isGoogleLoggingIn]);
+
+      // 申請註冊彈窗內的 Google 帳號驗證按鈕渲染
+      useEffect(() => {
+        if (gameState !== 'login' || !registerModal.isOpen || registerModal.step !== 'google' || isRegisterBusy) return;
+        let cancelled = false;
+        let retryCount = 0;
+
+        const renderRegBtn = () => {
+          if (cancelled) return;
+          const regBtnEl = document.getElementById("google-register-btn");
+          if (window.google?.accounts?.id && regBtnEl) {
+            if (!gsiInitializedRef.current) {
+              window.google.accounts.id.initialize({
+                client_id: GOOGLE_CLIENT_ID_DEFAULT,
+                callback: (response) => {
+                  if (gsiHandlerRef.current) gsiHandlerRef.current(response);
+                }
+              });
+              gsiInitializedRef.current = true;
+            }
+            regBtnEl.innerHTML = '';
+            window.google.accounts.id.renderButton(regBtnEl, {
+              theme: "filled_blue",
+              size: "large",
+              text: "signup_with",
+              shape: "pill",
+              width: 280
+            });
+          } else if (retryCount < 25) {
+            retryCount++;
+            setTimeout(renderRegBtn, 250);
+          }
+        };
+
+        renderRegBtn();
+        return () => { cancelled = true; };
+      }, [gameState, registerModal.isOpen, registerModal.step, isRegisterBusy]);
+
+      const openRegisterModal = () => {
+        setLoginRegisterPrompt({ isOpen: false, mode: 'unregistered', email: '', name: '', applyNote: '', rawApplyNote: '', idToken: '', msg: '' });
+        setRegisterModal({
+          isOpen: true,
+          step: 'google',
+          idToken: '',
+          email: '',
+          name: '',
+          applyNote: '',
+          isReapply: false,
+          statusNotice: '',
+          doneMsg: ''
+        });
+      };
+
+      const openRegisterFromLoginPrompt = () => {
+        const p = loginRegisterPrompt;
+        const isReapply = p.mode === 'rejected';
+        let notice = '';
+        if (isReapply) {
+          notice = p.rawApplyNote && p.rawApplyNote.indexOf('拒絕原因：') > -1
+            ? `先前申請未通過（${p.rawApplyNote}），請修正資料後重新送審。`
+            : '您先前的申請未通過，請修正姓名或學校／班級備註後重新送審。';
+        }
+        setLoginRegisterPrompt(s => ({ ...s, isOpen: false, idToken: '' }));
+        setRegisterModal({
+          isOpen: true,
+          step: 'form',
+          idToken: p.idToken,
+          email: p.email || '',
+          name: p.name || '',
+          applyNote: p.applyNote || '',
+          isReapply,
+          statusNotice: notice,
+          doneMsg: ''
+        });
+      };
+
+      const handleSubmitRegistration = async () => {
+        const cleanName = registerModal.name.trim();
+        const cleanNote = registerModal.applyNote.trim();
+        if (!cleanName) {
+          setAlertMsg('請填寫您的真實姓名。');
+          return;
+        }
+        if (!cleanNote) {
+          setAlertMsg('請填寫學校或班級備註，以利管理者核對身分。');
+          return;
+        }
+        const cleanApiUrl = (apiUrl || '').trim();
+        if (!cleanApiUrl) {
+          setAlertMsg('找不到後端 API 網址設定。');
+          return;
+        }
+        setIsRegisterBusy(true);
+        try {
+          const res = await fetch(cleanApiUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify({
+              action: 'registerWithGoogle',
+              mode: 'submit',
+              idToken: registerModal.idToken,
+              name: cleanName,
+              applyNote: cleanNote
+            })
+          });
+          const data = await res.json();
+          if (data.status === 'success') {
+            setRegisterModal(s => ({
+              ...s,
+              step: 'done',
+              idToken: '',
+              doneMsg: data.msg || '已送出註冊申請！管理者審核完成後將以 Email 通知您。'
+            }));
+          } else if (data.status === 'already_approved' || data.status === 'pending') {
+            setRegisterModal(s => ({ ...s, isOpen: false, idToken: '' }));
+            setAlertMsg(data.msg || '請前往登入或靜候審核通知。');
+          } else if (data.status === 'unauthorized') {
+            setRegisterModal(s => ({ ...s, step: 'google', idToken: '' }));
+            setAlertMsg(data.msg || 'Google 登入憑證已過期，請重新驗證帳號。');
+          } else {
+            setAlertMsg(data.msg || '送出申請失敗，請稍後再試。');
+          }
+        } catch (e) {
+          setAlertMsg('送出申請時網路連線異常，請稍後再試！');
+        } finally {
+          setIsRegisterBusy(false);
+        }
+      };
 
       // 臨時密碼登入
       const handleDevLogin = async () => {
@@ -1536,7 +1774,7 @@
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = `上岐字音字形_高頻錯題分析_${getNowString().slice(0, 10).replace(/\//g, '')}.csv`;
+        a.download = `字音字形特訓系統_高頻錯題分析_${getNowString().slice(0, 10).replace(/\//g, '')}.csv`;
         document.body.appendChild(a);
         a.click();
         document.body.removeChild(a);
@@ -1645,6 +1883,8 @@
             email: userModal.email,
             name: userModal.name,
             role: userModal.role,
+            status: userModal.status || '已核准',
+            applyNote: userModal.applyNote || '',
             expireAt: userModal.expireAt
           });
           if (res.status === 'success') {
@@ -1655,6 +1895,40 @@
           }
         } catch (e) {
           setAlertMsg('網路異常，儲存失敗。');
+        } finally {
+          setAdminActionBusy(false);
+        }
+      };
+
+      const handleReviewRegistration = async (userObj, decision, role = '學生', rejectReason = '') => {
+        if (!userObj) return;
+        setAdminActionBusy(true);
+        try {
+          const res = await postAuthedAction({
+            action: 'reviewRegistration',
+            rowIndex: userObj.rowIndex,
+            email: userObj.email,
+            name: userObj.name,
+            role: role || userObj.role || '學生',
+            decision,
+            rejectReason
+          });
+          if (res.status === 'success') {
+            if (decision === 'reject') {
+              setRejectModal({ isOpen: false, user: null, reason: '' });
+            }
+            await fetchQuestions(false, { bypassBankVersion: true });
+            const verb = decision === 'approve' ? '核准' : '拒絕';
+            if (res.mailSent) {
+              setAlertMsg(`已${verb}「${userObj.name || userObj.email}」的申請，並已寄送 Email 通知對方。`);
+            } else {
+              setAlertMsg(`已${verb}「${userObj.name || userObj.email}」的申請（帳號狀態已更新，但通知信未寄出，請確認後端 Apps Script 已授權寄信權限或配額）。`);
+            }
+          } else {
+            setAlertMsg(res.msg || '審核作業失敗。');
+          }
+        } catch (e) {
+          setAlertMsg('網路異常，審核失敗，請稍後再試。');
         } finally {
           setAdminActionBusy(false);
         }
@@ -1743,14 +2017,14 @@
               <div className="shrink-0 w-12 h-12 flex items-center justify-center relative">
                 <img
                   src={SCHOOL_LOGO_URL}
-                  alt="上岐 Logo"
+                  alt="系統 Logo"
                   className="w-full h-full object-contain drop-shadow-sm"
                   onError={(e) => { e.target.onerror = null; e.target.src = FALLBACK_LOGO_SVG; }}
                 />
               </div>
               {!isSidebarCollapsed && (
                 <div className="overflow-hidden whitespace-nowrap">
-                  <h1 className="text-lg font-black text-slate-800 tracking-tight">上岐字音字形特訓</h1>
+                  <h1 className="text-lg font-black text-slate-800 tracking-tight">字音字形特訓系統</h1>
                   <p className="text-xs font-extrabold text-slate-400">國小專項練習平台</p>
                 </div>
               )}
@@ -1787,9 +2061,9 @@
               <button onClick={() => { setGameState('admin'); setIsSidebarCollapsed(true); }} className={`relative flex items-center ${isSidebarCollapsed ? 'justify-center p-3' : 'gap-4 px-5 py-3.5'} rounded-2xl font-black transition-all active:translate-y-[3px] active:shadow-none border-2 ${gameState === 'admin' ? 'bg-violet-100 text-violet-700 border-violet-300 shadow-[0_4px_0_0_#c4b5fd]' : 'bg-white text-slate-500 hover:bg-slate-50 border-slate-200 shadow-[0_4px_0_0_#cbd5e1]'}`} title="教師管理中心">
                 <Shield size={22} className={gameState === 'admin' ? 'text-violet-600 shrink-0' : 'shrink-0 text-slate-400'} />
                 {!isSidebarCollapsed && <span className="whitespace-nowrap">管理中心</span>}
-                {pendingReportsCount > 0 && (
+                {totalAdminBadgeCount > 0 && (
                   <span className={`${isSidebarCollapsed ? 'absolute -top-1 -right-1' : 'ml-auto'} bg-rose-500 text-white text-[10px] font-black px-1.5 py-0.5 rounded-full min-w-[1.25rem] text-center`}>
-                    {pendingReportsCount}
+                    {totalAdminBadgeCount}
                   </span>
                 )}
               </button>
@@ -1950,8 +2224,8 @@
             <button onClick={() => { setGameState('admin'); setIsSidebarCollapsed(true); }} className={`relative flex flex-col items-center gap-0.5 p-1.5 flex-1 active:scale-95 transition-transform ${gameState === 'admin' ? 'text-violet-600' : 'text-slate-400'}`}>
               <Shield size={22} />
               <span className="text-[10px] font-black">管理</span>
-              {pendingReportsCount > 0 && (
-                <span className="absolute top-0.5 right-2 bg-rose-500 text-white text-[9px] font-black px-1 rounded-full">{pendingReportsCount}</span>
+              {totalAdminBadgeCount > 0 && (
+                <span className="absolute top-0.5 right-2 bg-rose-500 text-white text-[9px] font-black px-1 rounded-full">{totalAdminBadgeCount}</span>
               )}
             </button>
           )}
@@ -1973,14 +2247,14 @@
               <div className="w-24 h-24 mb-5 mt-2 flex items-center justify-center shrink-0">
                 <img
                   src={SCHOOL_LOGO_URL}
-                  alt="上岐校徽"
+                  alt="系統校徽"
                   className="w-full h-full object-contain drop-shadow-md"
                   onError={(e) => { e.target.onerror = null; e.target.src = FALLBACK_LOGO_SVG; }}
                 />
               </div>
               <h1 className="text-3xl font-black text-slate-800 mb-2 text-center">字音字形特訓平台</h1>
-              <p className="text-slate-500 font-bold mb-7 text-center leading-relaxed text-sm md:text-base">
-                請使用您的上岐專屬 Google 帳號登入<br className="hidden md:block" />(ke1234@cnc.km.edu.tw)，以存取個人錯題庫與學習紀錄。
+              <p className="text-slate-500 font-bold mb-6 text-center leading-relaxed text-sm md:text-base">
+                請使用授權的 Google 帳號登入，以存取個人錯題庫與學習紀錄。
               </p>
 
               {isGoogleLoggingIn ? (
@@ -1990,6 +2264,14 @@
               ) : (
                 <div id="google-login-btn" className="w-full flex justify-center h-12 z-20"></div>
               )}
+
+              <button
+                type="button"
+                onClick={openRegisterModal}
+                className="mt-3 w-full max-w-[280px] py-2.5 px-4 rounded-full border-2 border-sky-300 bg-sky-50 hover:bg-sky-100 text-sky-700 font-black text-sm active:scale-95 transition-all flex items-center justify-center gap-2 shadow-sm"
+              >
+                <UserPlus size={16} /> 申請註冊（Google 帳號）
+              </button>
 
               <div className="mt-8 flex flex-col items-center w-full border-t-2 border-dashed border-slate-200 pt-6">
                 <div className="text-[10px] font-black text-slate-400 mb-3 uppercase tracking-widest bg-white px-2 -mt-9">臨時授權通行通道</div>
@@ -2001,6 +2283,180 @@
                 </button>
               </div>
             </div>
+
+            {registerModal.isOpen && (
+              <div className="fixed inset-0 z-[112] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fade-in">
+                <div className="bg-white rounded-[2rem] p-6 md:p-8 max-w-md w-full animate-fade-in-up flex flex-col border-4 border-sky-200 shadow-[0_8px_0_0_#bae6fd]">
+                  <div className="flex items-center justify-between gap-3 mb-3">
+                    <h3 className="text-xl md:text-2xl font-black text-slate-800 flex items-center gap-2.5">
+                      <div className="bg-sky-100 text-sky-600 p-2 rounded-xl border-2 border-sky-200"><UserPlus size={22} /></div>
+                      {registerModal.isReapply ? '重新申請註冊' : '申請註冊（Google 帳號）'}
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => setRegisterModal(s => ({ ...s, isOpen: false }))}
+                      disabled={isRegisterBusy}
+                      className="text-slate-400 hover:text-slate-600 p-1 rounded-lg disabled:opacity-40"
+                      title="關閉"
+                    >
+                      <XCircle size={22} />
+                    </button>
+                  </div>
+
+                  {registerModal.step === 'google' && (
+                    <div className="flex flex-col items-center text-center">
+                      <p className="text-slate-600 font-bold text-sm leading-relaxed mb-5">
+                        本系統僅限使用 <span className="text-sky-600 font-black">Google 帳號</span> 申請註冊。請先驗證您欲使用的 Google 信箱，填寫基本資料後將交由管理者於「授權名單」審核開通。
+                      </p>
+                      {isRegisterBusy ? (
+                        <div className="h-12 flex items-center justify-center gap-2 text-sky-600 font-black my-2">
+                          <RefreshCw className="animate-spin" size={20} /> 正在驗證 Google 帳號與查詢狀態...
+                        </div>
+                      ) : (
+                        <div id="google-register-btn" className="w-full flex justify-center min-h-[44px] my-2"></div>
+                      )}
+                      <p className="text-[11px] font-bold text-slate-400 mt-4 mb-5">
+                        驗證後可填寫姓名與學校／班級，送審結果會寄信通知您。
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setRegisterModal(s => ({ ...s, isOpen: false }))}
+                        disabled={isRegisterBusy}
+                        className="w-full py-2.5 rounded-xl font-black text-slate-500 bg-slate-100 hover:bg-slate-200 border-2 border-slate-200 text-sm disabled:opacity-50"
+                      >
+                        取消返回
+                      </button>
+                    </div>
+                  )}
+
+                  {registerModal.step === 'form' && (
+                    <div className="flex flex-col">
+                      <div className="bg-sky-50 border-2 border-sky-200 rounded-xl p-3 mb-4">
+                        <p className="text-[11px] font-black text-sky-700 mb-0.5">已驗證的 Google 帳號</p>
+                        <p className="text-sm font-black text-slate-800 break-all">{registerModal.email}</p>
+                      </div>
+
+                      {registerModal.statusNotice && (
+                        <div className="bg-amber-50 border-2 border-amber-300 rounded-xl p-3 mb-4 text-xs font-bold text-amber-900 leading-relaxed">
+                          {registerModal.statusNotice}
+                        </div>
+                      )}
+
+                      <div className="space-y-3.5 mb-5">
+                        <div>
+                          <label className="block text-xs font-black text-slate-600 mb-1">真實姓名（必填）</label>
+                          <input
+                            type="text"
+                            value={registerModal.name}
+                            onChange={e => setRegisterModal(s => ({ ...s, name: e.target.value }))}
+                            placeholder="請輸入姓名，例：王小明"
+                            maxLength={60}
+                            disabled={isRegisterBusy}
+                            className="w-full bg-slate-50 border-2 border-slate-200 focus:border-sky-400 outline-none rounded-xl px-3.5 py-2.5 font-bold text-slate-800 text-sm"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-black text-slate-600 mb-1">學校／班級備註（必填，供管理者核對）</label>
+                          <input
+                            type="text"
+                            value={registerModal.applyNote}
+                            onChange={e => setRegisterModal(s => ({ ...s, applyNote: e.target.value }))}
+                            placeholder="例：○○國小 五年甲班（或指導老師）"
+                            maxLength={120}
+                            disabled={isRegisterBusy}
+                            className="w-full bg-slate-50 border-2 border-slate-200 focus:border-sky-400 outline-none rounded-xl px-3.5 py-2.5 font-bold text-slate-800 text-sm"
+                          />
+                        </div>
+                        <p className="text-[11px] font-bold text-slate-400">
+                          ※ 申請送出後身分預設為「學生」，審核人員核准時可依實際情況調整權限。
+                        </p>
+                      </div>
+
+                      <div className="flex gap-3">
+                        <button
+                          type="button"
+                          onClick={() => setRegisterModal(s => ({ ...s, isOpen: false }))}
+                          disabled={isRegisterBusy}
+                          className="flex-1 py-3 rounded-xl font-black text-slate-500 bg-slate-100 hover:bg-slate-200 border-2 border-slate-200 text-sm disabled:opacity-50"
+                        >
+                          取消
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleSubmitRegistration}
+                          disabled={isRegisterBusy}
+                          className="flex-[2] py-3 rounded-xl font-black text-white bg-sky-500 hover:bg-sky-400 border-2 border-sky-700 shadow-[0_4px_0_0_#0369a1] active:translate-y-[4px] active:shadow-none flex items-center justify-center gap-2 text-sm disabled:opacity-70"
+                        >
+                          {isRegisterBusy ? <RefreshCw className="animate-spin" size={16} /> : <CheckCircle size={16} />}
+                          {isRegisterBusy ? '送出中...' : (registerModal.isReapply ? '重新送出申請' : '送出註冊申請')}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {registerModal.step === 'done' && (
+                    <div className="flex flex-col items-center text-center">
+                      <div className="w-16 h-16 bg-emerald-100 text-emerald-600 rounded-2xl border-2 border-emerald-200 flex items-center justify-center mb-4">
+                        <Mail size={32} />
+                      </div>
+                      <h4 className="text-xl font-black text-slate-800 mb-2">註冊申請已送出</h4>
+                      <p className="text-slate-600 font-bold text-sm leading-relaxed mb-4">
+                        {registerModal.doneMsg || '我們已將您的申請資料寫入審核清單並通知管理者。'}
+                      </p>
+                      <p className="text-xs font-bold text-slate-400 mb-6 bg-slate-50 border border-slate-200 rounded-xl p-3 w-full">
+                        審核結果將寄信至：<span className="text-slate-700 break-all">{registerModal.email}</span><br />
+                        通過後即可直接點選「使用 Google 登入」進入系統。
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setRegisterModal(s => ({ ...s, isOpen: false }))}
+                        className="w-full py-3 rounded-xl font-black text-white bg-emerald-500 hover:bg-emerald-400 border-2 border-emerald-700 shadow-[0_4px_0_0_#047857] active:translate-y-[4px] active:shadow-none"
+                      >
+                        我知道了（返回登入頁）
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {loginRegisterPrompt.isOpen && (
+              <div className="fixed inset-0 z-[115] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fade-in">
+                <div className="bg-white rounded-[2rem] p-6 md:p-8 max-w-md w-full animate-fade-in-up text-center flex flex-col items-center border-4 border-amber-200 shadow-[0_8px_0_0_#fde68a]">
+                  <div className="w-16 h-16 bg-amber-100 text-amber-600 rounded-2xl border-2 border-amber-200 flex items-center justify-center mb-4">
+                    <UserPlus size={32} />
+                  </div>
+                  <h3 className="text-2xl font-black text-slate-800 mb-2">
+                    {loginRegisterPrompt.mode === 'rejected' ? '先前的申請未通過' : '此帳號尚未獲得授權'}
+                  </h3>
+                  <p className="text-slate-600 font-bold text-sm leading-relaxed mb-3">
+                    {loginRegisterPrompt.msg}
+                  </p>
+                  {loginRegisterPrompt.rawApplyNote && loginRegisterPrompt.rawApplyNote.indexOf('拒絕原因：') > -1 && (
+                    <div className="w-full bg-rose-50 border-2 border-rose-200 rounded-xl p-3 mb-4 text-xs font-bold text-rose-700 text-left">
+                      {loginRegisterPrompt.rawApplyNote}
+                    </div>
+                  )}
+                  <div className="flex gap-3 w-full mt-2">
+                    <button
+                      type="button"
+                      onClick={() => setLoginRegisterPrompt(s => ({ ...s, isOpen: false, idToken: '' }))}
+                      className="flex-1 py-3 rounded-xl font-black text-slate-500 bg-slate-100 hover:bg-slate-200 border-2 border-slate-200 text-sm"
+                    >
+                      稍後再說
+                    </button>
+                    <button
+                      type="button"
+                      onClick={openRegisterFromLoginPrompt}
+                      className="flex-[2] py-3 rounded-xl font-black text-white bg-sky-500 hover:bg-sky-400 border-2 border-sky-700 shadow-[0_4px_0_0_#0369a1] active:translate-y-[4px] active:shadow-none flex items-center justify-center gap-1.5 text-sm"
+                    >
+                      <UserPlus size={16} />
+                      {loginRegisterPrompt.mode === 'rejected' ? '重新申請註冊' : '立即申請註冊'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
 
             {showDevModal && (
               <div className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fade-in">
@@ -3046,11 +3502,14 @@
 
               const scopeMetas = Array.isArray(adminData?.scopeMeta) ? adminData.scopeMeta : [];
               const usersList = Array.isArray(adminData?.users) ? adminData.users : [];
+              const pendingUsersList = usersList.filter(u => (u.status || '已核准') === '待審核');
               const legacyPasswordUsers = usersList.filter(u => u.hasPassword && !u.isHashed);
               const filteredUsers = usersList.filter(u => {
+                const st = u.status || '已核准';
+                if (userStatusFilter !== 'all' && st !== userStatusFilter) return false;
                 const kw = userSearch.trim().toLowerCase();
                 if (!kw) return true;
-                return (u.email || '').toLowerCase().includes(kw) || (u.name || '').toLowerCase().includes(kw) || (u.role || '').toLowerCase().includes(kw);
+                return (u.email || '').toLowerCase().includes(kw) || (u.name || '').toLowerCase().includes(kw) || (u.role || '').toLowerCase().includes(kw) || (u.applyNote || '').toLowerCase().includes(kw);
               });
 
               return (
@@ -3075,10 +3534,10 @@
                     {/* 4 大管理子分頁 */}
                     <div className="flex gap-2 overflow-x-auto hide-scrollbar pb-1">
                       {[
-                        { id: 'reports', label: `回報審核 (${pendingReportsCount})`, icon: AlertTriangle },
-                        { id: 'scopes', label: '題庫上架管理', icon: BookOpen },
-                        { id: 'analytics', label: '教學診斷 & 出卷', icon: BarChart2 },
-                        { id: 'users', label: `帳號與密碼 (${usersList.length})`, icon: Users }
+                        { id: 'reports', label: `回報審核 (${pendingReportsCount})`, icon: AlertTriangle, badge: pendingReportsCount },
+                        { id: 'scopes', label: '題庫上架管理', icon: BookOpen, badge: 0 },
+                        { id: 'analytics', label: '教學診斷 & 出卷', icon: BarChart2, badge: 0 },
+                        { id: 'users', label: `帳號與密碼 (${usersList.length})`, icon: Users, badge: pendingUsersCount }
                       ].map(tab => {
                         const IconComp = tab.icon;
                         const active = adminTab === tab.id;
@@ -3089,6 +3548,9 @@
                             className={`px-4 py-2 rounded-xl font-black text-xs md:text-sm border-2 flex items-center gap-2 whitespace-nowrap transition-all ${active ? 'bg-violet-600 text-white border-violet-800 shadow-[0_3px_0_0_#5b21b6]' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'}`}
                           >
                             <IconComp size={16} /> {tab.label}
+                            {tab.badge > 0 && (
+                              <span className="bg-rose-500 text-white text-[10px] font-black px-1.5 py-0.5 rounded-full min-w-[1.25rem] text-center">{tab.badge}</span>
+                            )}
                           </button>
                         );
                       })}
@@ -3381,6 +3843,62 @@
                     {/* Sub-tab 4: 授權名單與臨時密碼管理 */}
                     {adminTab === 'users' && (
                       <div className="flex flex-col gap-4 animate-fade-in">
+                        {pendingUsersList.length > 0 && (
+                          <div className="bg-amber-50 border-2 border-amber-300 rounded-2xl p-4 md:p-5 shadow-sm">
+                            <div className="flex items-center justify-between gap-2 mb-3">
+                              <h3 className="font-black text-amber-950 text-base flex items-center gap-2">
+                                <span className="bg-rose-500 text-white text-xs font-black px-2 py-0.5 rounded-full">{pendingUsersList.length}</span>
+                                待審核 Google 註冊申請
+                              </h3>
+                              <span className="text-xs font-bold text-amber-700">核准或拒絕後系統將自動寄送 Email 通知申請人</span>
+                            </div>
+                            <div className="flex flex-col gap-2.5">
+                              {pendingUsersList.map(u => {
+                                const selectedRole = pendingRoleMap[u.email] || u.role || '學生';
+                                return (
+                                  <div key={`pending_${u.rowIndex}_${u.email}`} className="bg-white rounded-xl border-2 border-amber-200 p-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                                    <div className="min-w-0 flex-1">
+                                      <div className="flex flex-wrap items-center gap-2 mb-1">
+                                        <span className="font-black text-slate-800 text-sm">{u.name || '（未填姓名）'}</span>
+                                        <span className="text-xs font-bold text-sky-700 bg-sky-50 border border-sky-200 px-2 py-0.5 rounded-full break-all">{u.email}</span>
+                                        {u.applyTime && <span className="text-[11px] font-bold text-slate-400">申請：{u.applyTime}</span>}
+                                      </div>
+                                      <p className="text-xs font-bold text-slate-600">
+                                        學校／班級備註：<span className="text-slate-800">{u.applyNote || '（未填備註）'}</span>
+                                      </p>
+                                    </div>
+                                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                                      <select
+                                        value={selectedRole}
+                                        onChange={e => setPendingRoleMap(m => ({ ...m, [u.email]: e.target.value }))}
+                                        className="bg-slate-50 border-2 border-slate-200 rounded-xl px-2.5 py-1.5 text-xs font-black text-slate-700"
+                                      >
+                                        <option value="學生">學生</option>
+                                        <option value="教師">教師</option>
+                                        <option value="管理者">管理者</option>
+                                      </select>
+                                      <button
+                                        onClick={() => handleReviewRegistration(u, 'approve', selectedRole, '')}
+                                        disabled={adminActionBusy}
+                                        className="px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-white font-black text-xs border-2 border-emerald-700 flex items-center gap-1 disabled:opacity-50"
+                                      >
+                                        <Check size={14} /> 核准並寄信
+                                      </button>
+                                      <button
+                                        onClick={() => setRejectModal({ isOpen: true, user: u, reason: '' })}
+                                        disabled={adminActionBusy}
+                                        className="px-3.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 font-black text-xs border-2 border-rose-200 flex items-center gap-1 disabled:opacity-50"
+                                      >
+                                        <XCircle size={14} /> 拒絕
+                                      </button>
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+
                         {legacyPasswordUsers.length > 0 && (
                           <div className="bg-amber-50 border-2 border-amber-300 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
                             <div className="flex items-center gap-2.5 text-amber-900">
@@ -3401,19 +3919,37 @@
                         )}
 
                         <div className="bg-white rounded-2xl border-2 border-slate-200 p-4 flex flex-wrap items-center justify-between gap-3">
-                          <div className="relative flex-1 min-w-[220px] max-w-md">
-                            <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                            <input
-                              type="text"
-                              value={userSearch}
-                              onChange={e => setUserSearch(e.target.value)}
-                              placeholder="搜尋 Email、姓名或角色..."
-                              className="w-full bg-slate-50 border-2 border-slate-200 focus:border-violet-400 outline-none rounded-xl pl-9 pr-3 py-2 text-sm font-bold text-slate-700"
-                            />
+                          <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-[240px]">
+                            <div className="relative flex-1 min-w-[200px] max-w-sm">
+                              <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                              <input
+                                type="text"
+                                value={userSearch}
+                                onChange={e => setUserSearch(e.target.value)}
+                                placeholder="搜尋 Email、姓名、角色或學校..."
+                                className="w-full bg-slate-50 border-2 border-slate-200 focus:border-violet-400 outline-none rounded-xl pl-9 pr-3 py-2 text-sm font-bold text-slate-700"
+                              />
+                            </div>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {[
+                                { id: 'all', label: '全部' },
+                                { id: '已核准', label: '已核准' },
+                                { id: '待審核', label: `待審核 (${pendingUsersCount})` },
+                                { id: '已拒絕', label: '已拒絕' }
+                              ].map(f => (
+                                <button
+                                  key={f.id}
+                                  onClick={() => setUserStatusFilter(f.id)}
+                                  className={`px-3 py-1.5 rounded-xl text-xs font-black border-2 transition-all ${userStatusFilter === f.id ? 'bg-violet-100 text-violet-700 border-violet-300' : 'bg-slate-50 text-slate-500 border-slate-200 hover:bg-slate-100'}`}
+                                >
+                                  {f.label}
+                                </button>
+                              ))}
+                            </div>
                           </div>
                           <button
-                            onClick={() => setUserModal({ isOpen: true, mode: 'add', rowIndex: null, email: '', name: '', role: '學生', expireAt: '' })}
-                            className="px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white font-black text-xs flex items-center gap-1.5 border-2 border-violet-800 shadow-sm"
+                            onClick={() => setUserModal({ isOpen: true, mode: 'add', rowIndex: null, email: '', name: '', role: '學生', status: '已核准', applyNote: '', expireAt: '' })}
+                            className="px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white font-black text-xs flex items-center gap-1.5 border-2 border-violet-800 shadow-sm shrink-0"
                           >
                             <Plus size={16} /> 新增授權帳號
                           </button>
@@ -3424,8 +3960,8 @@
                             <table className="w-full text-left border-collapse">
                               <thead>
                                 <tr className="bg-slate-100 text-slate-600 text-xs font-black border-b border-slate-200">
-                                  <th className="py-3 px-4">姓名 / Email</th>
-                                  <th className="py-3 px-3">身分角色</th>
+                                  <th className="py-3 px-4">姓名 / Email / 備註</th>
+                                  <th className="py-3 px-3">身分與授權狀態</th>
                                   <th className="py-3 px-3">臨時密碼狀態</th>
                                   <th className="py-3 px-3">授權期限</th>
                                   <th className="py-3 px-4 text-right">操作</th>
@@ -3434,16 +3970,33 @@
                               <tbody className="divide-y divide-slate-100 text-sm font-bold">
                                 {filteredUsers.map(u => {
                                   const isSelf = u.email && u.email.toLowerCase() === userEmail.toLowerCase();
+                                  const uStatus = u.status || '已核准';
+                                  const statusBadgeClass = uStatus === '已核准'
+                                    ? 'bg-emerald-100 text-emerald-700 border-emerald-300'
+                                    : uStatus === '待審核'
+                                      ? 'bg-amber-100 text-amber-700 border-amber-300'
+                                      : 'bg-rose-100 text-rose-700 border-rose-300';
                                   return (
                                     <tr key={u.rowIndex} className="hover:bg-slate-50">
                                       <td className="py-3 px-4">
                                         <div className="font-black text-slate-800">{u.name || '（未填姓名）'}</div>
-                                        <div className="text-xs text-slate-400">{u.email || '（僅臨時密碼訪客）'}</div>
+                                        <div className="text-xs text-slate-400 break-all">{u.email || '（僅臨時密碼訪客）'}</div>
+                                        {(u.applyNote || u.applyTime) && (
+                                          <div className="text-[11px] font-bold text-slate-500 mt-0.5">
+                                            {u.applyNote && <span>{u.applyNote}</span>}
+                                            {u.applyTime && <span className="text-slate-400 ml-1.5">({u.applyTime})</span>}
+                                          </div>
+                                        )}
                                       </td>
                                       <td className="py-3 px-3">
-                                        <span className={`text-xs font-black px-2.5 py-0.5 rounded-full border ${checkIsAdminRole(u.role) ? 'bg-violet-100 text-violet-700 border-violet-300' : 'bg-sky-100 text-sky-700 border-sky-300'}`}>
-                                          {u.role}
-                                        </span>
+                                        <div className="flex flex-wrap items-center gap-1.5">
+                                          <span className={`text-xs font-black px-2.5 py-0.5 rounded-full border ${checkIsAdminRole(u.role) ? 'bg-violet-100 text-violet-700 border-violet-300' : 'bg-sky-100 text-sky-700 border-sky-300'}`}>
+                                            {u.role}
+                                          </span>
+                                          <span className={`text-[11px] font-black px-2 py-0.5 rounded-full border ${statusBadgeClass}`}>
+                                            {uStatus}
+                                          </span>
+                                        </div>
                                       </td>
                                       <td className="py-3 px-3 text-xs">
                                         {!u.hasPassword ? (
@@ -3465,15 +4018,27 @@
                                       </td>
                                       <td className="py-3 px-4 text-right">
                                         <div className="inline-flex items-center gap-1.5">
+                                          {uStatus === '已核准' && (
+                                            <button
+                                              onClick={() => setTempPwdModal({ isOpen: true, user: u, expireHours: '168', replaceExisting: true, generatedPwd: '', generatedExpireAt: '' })}
+                                              className="px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-black inline-flex items-center gap-1"
+                                              title="產生限期臨時密碼"
+                                            >
+                                              <KeyRound size={13} /> 產臨時密碼
+                                            </button>
+                                          )}
+                                          {uStatus !== '已核准' && (
+                                            <button
+                                              onClick={() => handleReviewRegistration(u, 'approve', u.role || '學生', '')}
+                                              disabled={adminActionBusy}
+                                              className="px-2.5 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-black inline-flex items-center gap-1 disabled:opacity-50"
+                                              title="核准此帳號"
+                                            >
+                                              <Check size={13} /> 核准
+                                            </button>
+                                          )}
                                           <button
-                                            onClick={() => setTempPwdModal({ isOpen: true, user: u, expireHours: '168', replaceExisting: true, generatedPwd: '', generatedExpireAt: '' })}
-                                            className="px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-black inline-flex items-center gap-1"
-                                            title="產生限期臨時密碼"
-                                          >
-                                            <KeyRound size={13} /> 產臨時密碼
-                                          </button>
-                                          <button
-                                            onClick={() => setUserModal({ isOpen: true, mode: 'update', rowIndex: u.rowIndex, email: u.email, name: u.name, role: u.role, expireAt: u.expireAt })}
+                                            onClick={() => setUserModal({ isOpen: true, mode: 'update', rowIndex: u.rowIndex, email: u.email, name: u.name, role: u.role, status: uStatus, applyNote: u.applyNote || '', expireAt: u.expireAt })}
                                             className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 border border-slate-200"
                                             title="編輯帳號"
                                           >
@@ -3763,19 +4328,35 @@
                 <div className="space-y-3 text-sm">
                   <div>
                     <label className="block text-xs font-black text-slate-600 mb-1">Google 帳號 Email</label>
-                    <input value={userModal.email} onChange={e => setUserModal(s => ({ ...s, email: e.target.value }))} placeholder="例如：ke1234@cnc.km.edu.tw" className="w-full bg-slate-50 border-2 border-slate-200 rounded-xl px-3 py-2 font-bold" />
+                    <input value={userModal.email} onChange={e => setUserModal(s => ({ ...s, email: e.target.value }))} placeholder="例如：student@gmail.com" className="w-full bg-slate-50 border-2 border-slate-200 rounded-xl px-3 py-2 font-bold" />
                   </div>
                   <div>
                     <label className="block text-xs font-black text-slate-600 mb-1">姓名</label>
                     <input value={userModal.name} onChange={e => setUserModal(s => ({ ...s, name: e.target.value }))} placeholder="學生或教師姓名" className="w-full bg-slate-50 border-2 border-slate-200 rounded-xl px-3 py-2 font-bold" />
                   </div>
+                  <div className={userModal.mode === 'update' ? 'grid grid-cols-2 gap-3' : ''}>
+                    <div>
+                      <label className="block text-xs font-black text-slate-600 mb-1">身分角色</label>
+                      <select value={userModal.role} onChange={e => setUserModal(s => ({ ...s, role: e.target.value }))} className="w-full bg-slate-50 border-2 border-slate-200 rounded-xl px-3 py-2 font-black">
+                        <option value="學生">學生</option>
+                        <option value="教師">教師</option>
+                        <option value="管理者">管理者</option>
+                      </select>
+                    </div>
+                    {userModal.mode === 'update' && (
+                      <div>
+                        <label className="block text-xs font-black text-slate-600 mb-1">授權狀態</label>
+                        <select value={userModal.status || '已核准'} onChange={e => setUserModal(s => ({ ...s, status: e.target.value }))} className="w-full bg-slate-50 border-2 border-slate-200 rounded-xl px-3 py-2 font-black">
+                          <option value="已核准">已核准</option>
+                          <option value="待審核">待審核</option>
+                          <option value="已拒絕">已拒絕</option>
+                        </select>
+                      </div>
+                    )}
+                  </div>
                   <div>
-                    <label className="block text-xs font-black text-slate-600 mb-1">身分角色</label>
-                    <select value={userModal.role} onChange={e => setUserModal(s => ({ ...s, role: e.target.value }))} className="w-full bg-slate-50 border-2 border-slate-200 rounded-xl px-3 py-2 font-black">
-                      <option value="學生">學生</option>
-                      <option value="教師">教師</option>
-                      <option value="管理者">管理者</option>
-                    </select>
+                    <label className="block text-xs font-black text-slate-600 mb-1">學校／班級備註（選填）</label>
+                    <input value={userModal.applyNote || ''} onChange={e => setUserModal(s => ({ ...s, applyNote: e.target.value }))} placeholder="例如：○○國小 五年甲班" className="w-full bg-slate-50 border-2 border-slate-200 rounded-xl px-3 py-2 font-bold" />
                   </div>
                   <div>
                     <label className="block text-xs font-black text-slate-600 mb-1">臨時密碼到期日（選填，例如 2026/12/31 23:59）</label>
@@ -3786,6 +4367,41 @@
                   <button onClick={() => setUserModal(s => ({ ...s, isOpen: false }))} className="flex-1 py-3 rounded-xl font-black text-slate-600 bg-slate-100 border-2 border-slate-200">取消</button>
                   <button onClick={handleSaveUser} disabled={adminActionBusy} className="flex-[2] py-3 rounded-xl font-black text-white bg-violet-600 hover:bg-violet-500 border-2 border-violet-800 disabled:opacity-50">
                     {adminActionBusy ? '儲存中...' : '儲存帳號'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* 教師拒絕註冊申請原因輸入 Modal */}
+          {rejectModal.isOpen && (
+            <div className="no-print fixed inset-0 z-[106] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fade-in">
+              <div className="bg-white rounded-[2rem] p-6 max-w-md w-full border-4 border-rose-200 shadow-2xl">
+                <h3 className="text-xl font-black text-slate-800 mb-2 flex items-center gap-2">
+                  <XCircle size={22} className="text-rose-500" /> 拒絕註冊申請
+                </h3>
+                <p className="text-xs font-bold text-slate-500 mb-4 leading-relaxed">
+                  對象：<span className="text-slate-800">{rejectModal.user?.name || '（未填姓名）'}</span>（{rejectModal.user?.email}）<br />
+                  送出後將寄發通知信予申請人，對方於 10 分鐘後可依說明修改資料重新申請。
+                </p>
+                <div className="mb-5">
+                  <label className="block text-xs font-black text-slate-600 mb-1.5">拒絕原因／補充說明（選填，將一併附於 Email 通知中）</label>
+                  <textarea
+                    rows={3}
+                    value={rejectModal.reason}
+                    onChange={e => setRejectModal(s => ({ ...s, reason: e.target.value }))}
+                    placeholder="例如：請填寫完整的學校名稱與班級（或指導老師姓名），10 分鐘後可重新申請。"
+                    className="w-full bg-slate-50 border-2 border-slate-200 focus:border-rose-400 outline-none rounded-xl px-3 py-2 text-sm font-bold text-slate-700"
+                  />
+                </div>
+                <div className="flex gap-3">
+                  <button onClick={() => setRejectModal({ isOpen: false, user: null, reason: '' })} disabled={adminActionBusy} className="flex-1 py-3 rounded-xl font-black text-slate-600 bg-slate-100 border-2 border-slate-200 disabled:opacity-50">取消</button>
+                  <button
+                    onClick={() => handleReviewRegistration(rejectModal.user, 'reject', rejectModal.user?.role || '學生', rejectModal.reason)}
+                    disabled={adminActionBusy}
+                    className="flex-[2] py-3 rounded-xl font-black text-white bg-rose-500 hover:bg-rose-400 border-2 border-rose-700 disabled:opacity-50"
+                  >
+                    {adminActionBusy ? '處理中...' : '確認拒絕並寄信通知'}
                   </button>
                 </div>
               </div>
@@ -3833,7 +4449,7 @@
                     <div className="flex gap-2">
                       <button
                         onClick={() => {
-                          const txt = `上岐字音字形特訓系統 臨時密碼：${tempPwdModal.generatedPwd}（期限：${tempPwdModal.generatedExpireAt}）`;
+                          const txt = `字音字形特訓系統 臨時密碼：${tempPwdModal.generatedPwd}（期限：${tempPwdModal.generatedExpireAt}）`;
                           navigator.clipboard?.writeText(txt).then(() => setAlertMsg('已複製臨時密碼與說明至剪貼簿！')).catch(() => {});
                         }}
                         className="flex-1 py-3 rounded-xl font-black text-white bg-emerald-500 hover:bg-emerald-400 border-2 border-emerald-700 flex items-center justify-center gap-1.5"
@@ -4050,7 +4666,7 @@
             <div className="print-page-break pt-4">
               <div className="text-center border-b-2 border-black pb-3 mb-5">
                 <h1 className="text-2xl font-black tracking-wide">{printConfig.title}（教師解答卷）</h1>
-                <p className="text-xs font-bold mt-1">共 {printExamQuestions.length} 題 · 上岐國小字音字形特訓系統彙編</p>
+                <p className="text-xs font-bold mt-1">共 {printExamQuestions.length} 題 · 字音字形特訓系統彙編</p>
               </div>
               <div className="grid grid-cols-2 gap-x-8 gap-y-2">
                 {printExamQuestions.map((q, idx) => (
